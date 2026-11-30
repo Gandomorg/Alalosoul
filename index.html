@@ -153,22 +153,38 @@
     return m;
   }
 
+  let recoveryPending = false;
+  function showRecoveryPasswordForm(session) {
+    recoveryPending = true;
+    if (session?.user?.email) $("email").value = session.user.email;
+    $("password").value = "";
+    $("password2").value = "";
+    setMode("setpass");
+    showAuth();
+    showMessage("authMessage", "لینک بازیابی تأیید شد. رمز جدید را وارد کن و دوباره تکرار کن.");
+  }
   async function handleSession(session) {
     if (!session) { showAuth(); return; }
-    const isRecovery = window.location.hash.includes("type=recovery");
+    const isRecovery = recoveryPending ||
+      window.location.hash.includes("type=recovery") ||
+      new URLSearchParams(window.location.search).has("code") && window.location.hash.includes("type=recovery");
     if (isRecovery) {
-      $("email").value = session.user.email || "";
-      setMode("setpass");
-      showAuth();
+      showRecoveryPasswordForm(session);
       return;
     }
     showApp(session.user);
   }
-  sb.auth.onAuthStateChange((_event, session) => {
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") {
+      showRecoveryPasswordForm(session);
+      return;
+    }
     if (session) handleSession(session);
     else showAuth();
   });
-  sb.auth.getSession().then(({data}) => handleSession(data.session));
+  sb.auth.getSession().then(({data}) => {
+    if (!recoveryPending) handleSession(data.session);
+  });
 
   async function loadConversations() {
     const { data, error } = await sb.from("conversations").select("id,title,updated_at").order("updated_at",{ascending:false}).limit(50);
