@@ -13,7 +13,7 @@
     .wrap{max-width:1100px;margin:auto;padding:20px}.brand{display:flex;align-items:center;gap:12px;margin:12px 0 22px}.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#3b82f6,#1e3a8a);display:grid;place-items:center;font-size:23px}.brand h1{font-size:21px;margin:0}.brand p{margin:5px 0 0;color:var(--muted);font-size:12px}
     .panel{background:rgba(17,28,48,.94);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 18px 50px #0003}.auth{max-width:440px;margin:7vh auto}.auth h2{margin-top:0}.field{margin:14px 0}.field label{display:block;color:var(--muted);font-size:13px;margin:0 0 8px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}.secondary{background:#263752}.link{background:none;color:#93c5fd;padding:8px 0;font-weight:400}.msg{margin-top:14px;padding:12px;border-radius:10px;background:#17243b;color:#cbd5e1;line-height:1.9;font-size:13px;white-space:pre-wrap}.msg.error{color:#fecaca;border:1px solid #7f1d1d}.hidden{display:none!important}
     .app{display:grid;grid-template-columns:270px 1fr;gap:16px;min-height:calc(100vh - 110px)}.side{display:flex;flex-direction:column;gap:12px}.side .panel{padding:14px}.userline{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.convlist{display:flex;flex-direction:column;gap:7px;max-height:58vh;overflow:auto}.conv{background:#0b1628;text-align:right;border:1px solid var(--line);padding:11px;font-size:12px;font-weight:400;line-height:1.7}.conv.active{border-color:var(--accent);background:#172b4b}.chat{display:flex;flex-direction:column;min-height:65vh;padding:0;overflow:hidden}.chathead{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px}.chathead strong{font-size:15px}.messages{padding:18px;flex:1;overflow:auto;display:flex;flex-direction:column;gap:13px;min-height:300px;max-height:65vh}.bubble{max-width:88%;padding:13px 15px;border-radius:15px;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}.bubble.user{align-self:flex-start;background:#1e3a5f;border:1px solid #31547e}.bubble.assistant{align-self:flex-end;background:#17243b;border:1px solid #2a3b56}.bubble .who{font-size:10px;color:#93c5fd;margin-bottom:5px}.composer{border-top:1px solid var(--line);padding:14px;display:flex;gap:10px;align-items:flex-end}.composer textarea{resize:vertical;min-height:52px;max-height:150px;line-height:1.8}.composer button{min-width:85px;height:52px}.hint{font-size:11px;color:var(--muted);padding:0 16px 12px}.empty{color:var(--muted);text-align:center;margin:auto;line-height:2}.small{font-size:11px;color:var(--muted);line-height:1.8}
-    @media(max-width:760px){.wrap{padding:12px}.app{grid-template-columns:1fr}.side{order:2}.chat{order:1;min-height:62vh}.convlist{max-height:180px}.messages{max-height:52vh}.bubble{max-width:96%}.auth{margin:4vh auto}.chathead{align-items:flex-start}}
+    .voiceActive{background:#166534!important;box-shadow:0 0 0 2px #4ade8066}.composer #voiceBtn{min-width:105px;height:52px;padding:8px 10px}.composer #sendBtn{min-width:75px}\n    @media(max-width:760px){.wrap{padding:12px}.app{grid-template-columns:1fr}.side{order:2}.chat{order:1;min-height:62vh}.convlist{max-height:180px}.messages{max-height:52vh}.bubble{max-width:96%}.auth{margin:4vh auto}.chathead{align-items:flex-start}}
   </style>
 </head>
 <body>
@@ -52,7 +52,7 @@
     <main class="panel chat">
       <div class="chathead"><strong id="chatTitle">گفتگوی جدید</strong><span class="small">نسخه آزمایشی</span></div>
       <div id="messages" class="messages"><div class="empty">سلام! سؤال فقهی یا پژوهشی خودت را بنویس تا گفتگو را شروع کنیم.</div></div>
-      <div class="composer"><textarea id="question" placeholder="سؤالت را بنویس… (برای ارسال، دکمه ارسال را بزن)" rows="2"></textarea><button id="sendBtn">ارسال</button></div>
+      <div class="composer"><textarea id="question" placeholder="سؤالت را بنویس یا با میکروفون صحبت کن…" rows="2"></textarea><button id="voiceBtn" class="secondary" type="button" title="شروع مکالمه صوتی">🎙️ صحبت</button><button id="sendBtn">ارسال</button></div>
       <div class="hint">پاسخ‌ها ممکن است خطا داشته باشند؛ برای استناد علمی، منابع را بررسی کن.</div>
     </main>
   </section>
@@ -203,6 +203,100 @@
   });
   $("sendBtn").addEventListener("click", sendMessage);
   $("question").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+
+  // گفتگوی صوتی کم‌هزینه با قابلیت‌های داخلی مرورگر/گوشی
+  let voiceMode = false;
+  let recognition = null;
+  let voiceStarting = false;
+
+  function voiceSupported() {
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+  function setVoiceButton() {
+    $("voiceBtn").textContent = voiceMode ? "⏹ پایان صدا" : "🎙️ صحبت";
+    $("voiceBtn").classList.toggle("voiceActive", voiceMode);
+  }
+  function startListening() {
+    if (!voiceMode || busy || voiceStarting || window.speechSynthesis?.speaking) return;
+    if (!recognition) return;
+    try {
+      voiceStarting = true;
+      recognition.start();
+    } catch (e) { voiceStarting = false; }
+  }
+  function stopListening() {
+    if (recognition) {
+      try { recognition.stop(); } catch (e) {}
+    }
+    voiceStarting = false;
+  }
+  function stopVoiceMode() {
+    voiceMode = false;
+    stopListening();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    setVoiceButton();
+  }
+  function speakAnswer(text) {
+    if (!("speechSynthesis" in window) || !text) {
+      if (voiceMode) setTimeout(startListening, 700);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "fa-IR";
+    utterance.rate = 0.96;
+    utterance.pitch = 1;
+    utterance.onend = () => { if (voiceMode) setTimeout(startListening, 500); };
+    utterance.onerror = () => { if (voiceMode) setTimeout(startListening, 700); };
+    window.speechSynthesis.speak(utterance);
+  }
+  function initVoice() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showMessage("authMessage", "تشخیص گفتار در این مرورگر پشتیبانی نمی‌شود. برنامه را با Chrome به‌روز باز کن.", true);
+      return false;
+    }
+    recognition = new SpeechRecognition();
+    recognition.lang = "fa-IR";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.onstart = () => { voiceStarting = false; $("voiceBtn").textContent = "🎙️ گوش می‌دهم…"; };
+    recognition.onresult = event => {
+      let finalText = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) finalText += event.results[i][0].transcript;
+      }
+      if (finalText.trim() && voiceMode) {
+        $("question").value = finalText.trim();
+        sendMessage();
+      }
+    };
+    recognition.onerror = event => {
+      voiceStarting = false;
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        stopVoiceMode();
+        alert("دسترسی میکروفون داده نشد. مجوز میکروفون سایت را در تنظیمات مرورگر فعال کن.");
+      }
+    };
+    recognition.onend = () => {
+      voiceStarting = false;
+      if (voiceMode && !busy && !window.speechSynthesis?.speaking) setTimeout(startListening, 600);
+      else setVoiceButton();
+    };
+    return true;
+  }
+  $("voiceBtn").addEventListener("click", () => {
+    if (voiceMode) { stopVoiceMode(); return; }
+    if (!voiceSupported()) {
+      alert("تشخیص صدای فارسی در این مرورگر در دسترس نیست. لطفاً سایت را با Chrome به‌روز باز کن.");
+      return;
+    }
+    if (!initVoice()) return;
+    voiceMode = true;
+    setVoiceButton();
+    startListening();
+  });
+
   async function sendMessage() {
     const message = $("question").value.trim();
     if (!message || busy) return;
@@ -224,7 +318,7 @@
       }
       if (data?.error) throw new Error(data.error);
       currentConversationId = data.conversation_id;
-      wait.remove(); addBubble({role:"assistant",content:data.answer || "پاسخی دریافت نشد."});
+      wait.remove(); addBubble({role:"assistant",content:data.answer || "پاسخی دریافت نشد."}); if (voiceMode) speakAnswer(data.answer || "پاسخی دریافت نشد.");
       $("chatTitle").textContent = "گفتگو"; await loadConversations();
     } catch(e) {
       wait.remove(); addBubble({role:"assistant",content:"خطا: " + friendlyError(e) + "\nپیام شما ممکن است در تاریخچه ذخیره شده باشد."});
