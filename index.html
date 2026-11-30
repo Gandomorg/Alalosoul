@@ -209,6 +209,7 @@
   let voiceMode = false;
   let recognition = null;
   let voiceStarting = false;
+  let voiceSpeaking = false;
 
   function voiceSupported() {
     return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -218,7 +219,7 @@
     $("voiceBtn").classList.toggle("voiceActive", voiceMode);
   }
   function startListening() {
-    if (!voiceMode || busy || voiceStarting || window.speechSynthesis?.speaking) return;
+    if (!voiceMode || busy || voiceStarting || voiceSpeaking || window.speechSynthesis?.speaking) return;
     if (!recognition) return;
     try {
       voiceStarting = true;
@@ -238,18 +239,43 @@
     setVoiceButton();
   }
   function speakAnswer(text) {
-    if (!("speechSynthesis" in window) || !text) {
-      if (voiceMode) setTimeout(startListening, 700);
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined" || !text) {
+      alert("قابلیت خواندن پاسخ در مرورگر فعال نیست. موتور تبدیل متن به گفتار گوشی را بررسی کن.");
+      if (voiceMode) setTimeout(startListening, 900);
       return;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "fa-IR";
-    utterance.rate = 0.96;
-    utterance.pitch = 1;
-    utterance.onend = () => { if (voiceMode) setTimeout(startListening, 500); };
-    utterance.onerror = () => { if (voiceMode) setTimeout(startListening, 700); };
-    window.speechSynthesis.speak(utterance);
+    stopListening();
+    voiceSpeaking = true;
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const voices = synth.getVoices() || [];
+    const faVoice = voices.find(v => /^fa(-|_)/i.test(v.lang)) ||
+                    voices.find(v => /persian|فارسی/i.test(v.name));
+    const chunks = String(text).match(/[\s\S]{1,220}(?:\s|$)|[\s\S]{1,220}/g) || [String(text)];
+    let index = 0;
+    const speakNext = () => {
+      if (!voiceMode) { voiceSpeaking = false; return; }
+      if (index >= chunks.length) {
+        voiceSpeaking = false;
+        setTimeout(startListening, 650);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index++]);
+      utterance.lang = faVoice?.lang || "fa-IR";
+      if (faVoice) utterance.voice = faVoice;
+      utterance.rate = 0.94;
+      utterance.pitch = 1;
+      utterance.onend = speakNext;
+      utterance.onerror = () => {
+        voiceSpeaking = false;
+        alert("پخش صدا انجام نشد. در تنظیمات گوشی، موتور تبدیل متن به گفتار و صدای فارسی را فعال کن.");
+        if (voiceMode) setTimeout(startListening, 1000);
+      };
+      synth.speak(utterance);
+    };
+    // بعضی نسخه‌های Chrome در پخش پاسخ‌های طولانی به resume نیاز دارند.
+    if (synth.paused) synth.resume();
+    speakNext();
   }
   function initVoice() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -281,7 +307,7 @@
     };
     recognition.onend = () => {
       voiceStarting = false;
-      if (voiceMode && !busy && !window.speechSynthesis?.speaking) setTimeout(startListening, 600);
+      if (voiceMode && !busy && !voiceSpeaking && !window.speechSynthesis?.speaking) setTimeout(startListening, 600);
       else setVoiceButton();
     };
     return true;
@@ -294,8 +320,20 @@
     }
     if (!initVoice()) return;
     voiceMode = true;
+    voiceSpeaking = false;
     setVoiceButton();
-    startListening();
+    // پخش یک پیام کوتاه در همان لمس کاربر، محدودیت فعال‌سازی صوتی مرورگر را کاهش می‌دهد.
+    if ("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined") {
+      const welcome = new SpeechSynthesisUtterance("مباحثه آماده است. بفرمایید.");
+      welcome.lang = "fa-IR";
+      welcome.onend = () => startListening();
+      welcome.onerror = () => startListening();
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(welcome);
+    } else {
+      alert("مرورگر این گوشی قابلیت پخش گفتار را ارائه نمی‌کند.");
+      startListening();
+    }
   });
 
   async function sendMessage() {
